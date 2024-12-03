@@ -135,6 +135,20 @@ class ExerciseImageService:
             logging.error(f"Failed to delete image: {e}")
             return False
 
+
+class ExerciseVideoService:
+    def __init__(self, base_url: str = "http://localhost:5002"):
+        self.base_url = base_url
+
+    def get_exercise_video(self, exercise: str) -> Optional[dict]:
+        try:
+            response = requests.get(f"{self.base_url}/exercise-video/{exercise}")
+            if response.status_code == 200:
+                return response.json()
+            return None
+        except requests.RequestException:
+            return None
+
 class WorkoutPlanner:
     def __init__(self):
         self.exercises = {}
@@ -142,8 +156,9 @@ class WorkoutPlanner:
         self.progress_tracker = {}
         self.action_history = []
         self.weight_calculator = WeightCalculatorService()
-        self.load_data()
         self.image_service = ExerciseImageService()
+        self.video_service = ExerciseVideoService()
+        self.load_data()
         self.setup_logging()
 
     def setup_logging(self):
@@ -308,11 +323,35 @@ class WorkoutPlanner:
             default_reps = 0
             default_weight = 0
 
+        # Add video selection
+        print("\nWould you like to add a demonstration video? (yes/no)")
+        if input().lower() == 'yes':
+            videos = self.video_service.get_exercise_video(name)
+            if videos and 'videos' in videos:
+                print("\nAvailable videos:")
+                for i, video in enumerate(videos['videos'], 1):
+                    print(f"{i}. {video['title']}")
+                try:
+                    choice = int(input("\nSelect video number (0 to skip): "))
+                    if 0 < choice <= len(videos['videos']):
+                        video_data = videos['videos'][choice - 1]
+                    else:
+                        video_data = None
+                except ValueError:
+                    video_data = None
+            else:
+                print("No videos found.")
+                video_data = None
+        else:
+            video_data = None
+
         print(f"\nConfirm exercise details:")
         print(f"Name: {name}")
         print(f"Category: {category}")
         print(f"Default reps: {default_reps}")
         print(f"Default weight: {default_weight}")
+        if video_data:
+            print(f"Video: {video_data['title']}")
 
         if input("\nSave this exercise? (yes/no): ").lower() != 'yes':
             print("Exercise not saved.")
@@ -321,7 +360,8 @@ class WorkoutPlanner:
         self.exercises[name] = {
             'category': category,
             'default_reps': default_reps,
-            'default_weight': default_weight
+            'default_weight': default_weight,
+            'video': video_data
         }
         self.save_data()
         print(f"\nExercise '{name}' added successfully!")
@@ -537,6 +577,58 @@ class WorkoutPlanner:
                 logging.exception("Unexpected error in manage_exercise_images")
                 break
 
+    def manage_exercise_video(self):
+        print("\n===--Manage Exercise Video--===")
+        print("Available exercises:")
+        for ex in sorted(self.exercises.keys()):
+            print(f"- {ex}")
+
+        name = input("\nEnter exercise name: ")
+        if name not in self.exercises:
+            print("Exercise not found!")
+            return
+
+        print("\nCurrent video:", end=" ")
+        if 'video' in self.exercises[name] and self.exercises[name]['video']:
+            print(f"\nTitle: {self.exercises[name]['video']['title']}")
+            print(f"URL: {self.exercises[name]['video']['url']}")
+        else:
+            print("None")
+
+        print("\nOptions:")
+        print("1. Add/Change video")
+        print("2. Remove video")
+        print("3. Back")
+
+        choice = input("\nEnter choice (1-3): ")
+
+        if choice == '1':
+            videos = self.video_service.get_exercise_video(name)
+            if videos and 'videos' in videos:
+                print("\nAvailable videos:")
+                for i, video in enumerate(videos['videos'], 1):
+                    print(f"{i}. {video['title']}")
+                try:
+                    video_choice = int(input("\nSelect video number (0 to cancel): "))
+                    if 0 < video_choice <= len(videos['videos']):
+                        self.exercises[name]['video'] = videos['videos'][video_choice - 1]
+                        self.save_data()
+                        print("Video updated successfully!")
+                    else:
+                        print("No changes made.")
+                except ValueError:
+                    print("Invalid input. No changes made.")
+            else:
+                print("No videos found.")
+
+        elif choice == '2':
+            if 'video' in self.exercises[name]:
+                del self.exercises[name]['video']
+                self.save_data()
+                print("Video removed successfully!")
+            else:
+                print("No video to remove.")
+
 def main():
     planner = WorkoutPlanner()
 
@@ -554,6 +646,7 @@ def main():
         print("9. Help")
         print("10. Exit")
         print("11. Manage Exercise Images")
+        print("12. Manage Exercise Video")
 
         choice = input("\nEnter your choice (1-11): ")
 
@@ -568,7 +661,8 @@ def main():
             '8': planner.restore_backup,
             '9': planner.show_help,
             '10': planner.exit_program,
-            '11': planner.manage_exercise_images
+            '11': planner.manage_exercise_images,
+            '12': planner.manage_exercise_video
         }
 
         if choice in actions:
