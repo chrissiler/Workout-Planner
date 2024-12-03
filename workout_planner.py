@@ -7,6 +7,7 @@ import datetime
 import os
 import matplotlib.pyplot as plt
 import requests
+import logging
 from typing import Dict, List, Optional
 
 class WeightCalculatorService:
@@ -64,7 +65,7 @@ class ExerciseImageService:
     def __init__(self, base_url: str = "http://localhost:5001", config_path: str = "image_service_config.json"):
         self.base_url = base_url
         self.config_path = config_path
-        self.timeout = 5  # Default timeout in seconds
+        self.timeout = 5
         self._load_config()
 
     def _load_config(self):
@@ -203,6 +204,7 @@ class ExerciseCategoryService:
 
 class WorkoutPlanner:
     def __init__(self):
+        self.setup_logging()
         self.exercises = {}
         self.templates = {}
         self.progress_tracker = {}
@@ -212,15 +214,16 @@ class WorkoutPlanner:
         self.video_service = ExerciseVideoService()
         self.category_service = ExerciseCategoryService()
         self.load_data()
-        self.setup_logging()
 
     def setup_logging(self):
-        """Setup logging configuration"""
-        logging.basicConfig(
-            filename='workout_planner.log',
-            level=logging.INFO,
-            format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
-        )
+        try:
+            logging.basicConfig(
+                filename='workout_planner.log',
+                level=logging.INFO,
+                format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+            )
+        except Exception as e:
+            print(f"Warning: Failed to initialize logging: {e}")
 
     def load_data(self):
         for filename, attribute in [
@@ -376,7 +379,7 @@ class WorkoutPlanner:
             default_reps = 0
             default_weight = 0
 
-        # Add video selection
+
         print("\nWould you like to add a demonstration video? (yes/no)")
         if input().lower() == 'yes':
             videos = self.video_service.get_exercise_video(name)
