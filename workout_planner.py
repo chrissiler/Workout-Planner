@@ -149,6 +149,58 @@ class ExerciseVideoService:
         except requests.RequestException:
             return None
 
+
+class ExerciseCategoryService:
+    def __init__(self, base_url: str = "http://localhost:5003"):
+        self.base_url = base_url
+
+    def get_categories(self) -> Optional[Dict]:
+        try:
+            response = requests.get(f"{self.base_url}/categories")
+            if response.status_code == 200:
+                return response.json()
+            return None
+        except requests.RequestException:
+            return None
+
+    def create_custom_category(self, name: str, subcategories: List[str] = None) -> bool:
+        try:
+            data = {
+                'name': name,
+                'subcategories': subcategories or []
+            }
+            response = requests.post(f"{self.base_url}/categories/custom", json=data)
+            return response.status_code == 200
+        except requests.RequestException:
+            return False
+
+    def categorize_exercise(self, exercise: str, categories: List[str]) -> bool:
+        try:
+            response = requests.post(
+                f"{self.base_url}/exercise/categorize/{exercise}",
+                json={'categories': categories}
+            )
+            return response.status_code == 200
+        except requests.RequestException:
+            return False
+
+    def search_exercises(self, category: str = None, muscle_group: str = None) -> List[str]:
+        try:
+            params = {}
+            if category:
+                params['category'] = category
+            if muscle_group:
+                params['muscle_group'] = muscle_group
+
+            response = requests.get(f"{self.base_url}/exercise/search", params=params)
+            if response.status_code == 200:
+                return response.json().get('exercises', [])
+            return []
+        except requests.RequestException:
+            return []
+
+
+
 class WorkoutPlanner:
     def __init__(self):
         self.exercises = {}
@@ -158,6 +210,7 @@ class WorkoutPlanner:
         self.weight_calculator = WeightCalculatorService()
         self.image_service = ExerciseImageService()
         self.video_service = ExerciseVideoService()
+        self.category_service = ExerciseCategoryService()
         self.load_data()
         self.setup_logging()
 
@@ -629,11 +682,116 @@ class WorkoutPlanner:
             else:
                 print("No video to remove.")
 
+    def manage_categories(self):
+        while True:
+            print("\n===--Category Management--===")
+            print("1. View Categories")
+            print("2. Create Custom Category")
+            print("3. Categorize Exercise")
+            print("4. Search Exercises by Category")
+            print("5. Back to Main Menu")
+
+            choice = input("\nEnter choice (1-5): ")
+
+            if choice == '1':
+                categories = self.category_service.get_categories()
+                if categories:
+                    print("\nStandard Categories:")
+                    for category, subcats in categories['standard_categories'].items():
+                        print(f"\n{category.title()}:")
+                        for subcat in subcats:
+                            print(f"  - {subcat}")
+
+                    print("\nCustom Categories:")
+                    for category, subcats in categories['custom_categories'].items():
+                        print(f"\n{category.title()}:")
+                        for subcat in subcats:
+                            print(f"  - {subcat}")
+                else:
+                    print("Failed to retrieve categories.")
+
+            elif choice == '2':
+                name = input("Enter category name: ")
+                subcats = []
+                while True:
+                    subcat = input("Enter subcategory (or 'done' to finish): ")
+                    if subcat.lower() == 'done':
+                        break
+                    subcats.append(subcat)
+
+                if self.category_service.create_custom_category(name, subcats):
+                    print("Custom category created successfully!")
+                else:
+                    print("Failed to create custom category.")
+
+            elif choice == '3':
+                print("\nAvailable exercises:")
+                for ex in sorted(self.exercises.keys()):
+                    print(f"- {ex}")
+
+                exercise = input("\nEnter exercise name: ")
+                if exercise not in self.exercises:
+                    print("Exercise not found!")
+                    continue
+
+                categories = self.category_service.get_categories()
+                if not categories:
+                    print("Failed to retrieve categories.")
+                    continue
+
+                print("\nAvailable categories:")
+                all_categories = list(categories['standard_categories'].keys()) + \
+                                 list(categories['custom_categories'].keys())
+                for i, cat in enumerate(all_categories, 1):
+                    print(f"{i}. {cat}")
+
+                selected_cats = []
+                while True:
+                    try:
+                        idx = int(input("\nSelect category number (0 to finish): "))
+                        if idx == 0:
+                            break
+                        if 1 <= idx <= len(all_categories):
+                            selected_cats.append(all_categories[idx - 1])
+                    except ValueError:
+                        print("Invalid input!")
+
+                if self.category_service.categorize_exercise(exercise, selected_cats):
+                    print("Exercise categorized successfully!")
+                else:
+                    print("Failed to categorize exercise.")
+
+            elif choice == '4':
+                print("\nSearch by:")
+                print("1. Category")
+                print("2. Muscle Group")
+                search_choice = input("Enter choice (1-2): ")
+
+                if search_choice == '1':
+                    category = input("Enter category name: ")
+                    exercises = self.category_service.search_exercises(category=category)
+                elif search_choice == '2':
+                    muscle_group = input("Enter muscle group: ")
+                    exercises = self.category_service.search_exercises(muscle_group=muscle_group)
+                else:
+                    print("Invalid choice!")
+                    continue
+
+                if exercises:
+                    print("\nMatching exercises:")
+                    for ex in exercises:
+                        print(f"- {ex}")
+                else:
+                    print("No matching exercises found.")
+
+            elif choice == '5':
+                break
+
 def main():
     planner = WorkoutPlanner()
 
     while True:
-        print("\nThis is the main menu. You can add, edit, and delete exercises, create new templates for your workouts, log and record a current workout, and view your progress. Type 9 for more information.")
+        print("\nThis is the main menu. You can add, edit, and delete exercises, create new templates for your workouts, log and record a current workout, and view your progress. Type 12 for more information.")
         print("\n===--Workout Planner Menu--===")
         print("1. Add New Exercise")
         print("2. Edit Exercise")
@@ -643,12 +801,13 @@ def main():
         print("6. Record Workout")
         print("7. View Progress")
         print("8. Restore Backup")
-        print("9. Help")
-        print("10. Exit")
-        print("11. Manage Exercise Images")
-        print("12. Manage Exercise Video")
+        print("9. Manage Exercise Images")
+        print("10. Manage Exercise Video")
+        print("11. Manage Categories")
+        print("12. Help")
+        print("13. Exit")
 
-        choice = input("\nEnter your choice (1-11): ")
+        choice = input("\nEnter your choice (1-13): ")
 
         actions = {
             '1': planner.add_exercise,
@@ -659,10 +818,11 @@ def main():
             '6': planner.record_workout,
             '7': planner.view_progress,
             '8': planner.restore_backup,
-            '9': planner.show_help,
-            '10': planner.exit_program,
-            '11': planner.manage_exercise_images,
-            '12': planner.manage_exercise_video
+            '9': planner.manage_exercise_images,
+            '10': planner.manage_exercise_video,
+            '11': planner.manage_categories,
+            '12': planner.show_help,
+            '13': planner.exit_program
         }
 
         if choice in actions:
