@@ -543,7 +543,6 @@ class WorkoutPlanner:
         exit()
 
     def manage_exercise_images(self):
-        """Enhanced image management with error handling"""
         print("\n===--Manage Exercise Images--===")
         if not self.exercises:
             print("No exercises available. Please add exercises first.")
@@ -559,78 +558,100 @@ class WorkoutPlanner:
             return
 
         while True:
-            try:
-                print("\nImage Management Options:")
-                print("1. View suggested images")
-                print("2. Upload custom image")
-                print("3. View current images")
-                print("4. Delete image")
-                print("5. Back to main menu")
+            print("\nImage Management Options:")
+            print("1. View/Select suggested images")
+            print("2. Upload custom image")
+            print("3. View current images")
+            print("4. Delete image")
+            print("5. Back to main menu")
 
-                choice = input("Enter choice (1-5): ")
+            choice = input("\nEnter choice (1-5): ")
 
-                if choice == '1':
-                    images = self.image_service.get_suggested_images(exercise)
-                    if images:
-                        print("\nSuggested images:")
-                        for i, url in enumerate(images, 1):
-                            print(f"{i}. {url}")
-                    else:
-                        print("No suggested images available.")
+            if choice == '1':
+                try:
+                    response = requests.get(f"{self.image_service.base_url}/suggested-images/{exercise}")
+                    if response.status_code == 200:
+                        images = response.json().get('images', [])
+                        if images:
+                            print("\nAvailable images:")
+                            for i, image in enumerate(images, 1):
+                                print(f"\nImage {i}:")
+                                print(f"Title: {image.get('title', 'No title')}")
+                                print(f"URL: {image.get('url', 'No URL')}")
 
-                elif choice == '2':
-                    image_path = input("Enter image file path: ")
-                    try:
-                        with open(image_path, 'rb') as f:
-                            if filename := self.image_service.upload_image(exercise, f):
-                                print(f"Image uploaded successfully: {filename}")
-                            else:
-                                print("Failed to upload image.")
-                    except FileNotFoundError:
-                        print("File not found!")
-
-                elif choice == '3':
-                    images = self.image_service.get_exercise_images(exercise)
-                    if images:
-                        print("\nCurrent images:")
-                        for i, img in enumerate(images, 1):
-                            print(f"{i}. {img}")
-                    else:
-                        print("No images found for this exercise.")
-
-                elif choice == '4':
-                    images = self.image_service.get_exercise_images(exercise)
-                    if not images:
-                        print("No images available to delete.")
-                        continue
-
-                    print("\nAvailable images:")
-                    for i, img in enumerate(images, 1):
-                        print(f"{i}. {img}")
-
-                    try:
-                        idx = int(input("Enter image number to delete: ")) - 1
-                        if 0 <= idx < len(images):
-                            if self.image_service.delete_image(exercise, images[idx]):
-                                print("Image deleted successfully!")
-                            else:
-                                print("Failed to delete image.")
+                            try:
+                                selection = int(input("\nSelect image number to save (0 to cancel): "))
+                                if 0 < selection <= len(images):
+                                    selected_image = images[selection - 1]
+                                    if 'images' not in self.exercises[exercise]:
+                                        self.exercises[exercise]['images'] = []
+                                    self.exercises[exercise]['images'].append({
+                                        'url': selected_image['url'],
+                                        'title': selected_image['title']
+                                    })
+                                    self.save_data()
+                                    print("Image saved successfully!")
+                                elif selection != 0:
+                                    print("Invalid selection!")
+                            except ValueError:
+                                print("Invalid input! Please enter a number.")
                         else:
+                            print("No suggested images found.")
+                    else:
+                        print("Failed to retrieve suggested images.")
+                except requests.RequestException as e:
+                    print(f"Error connecting to image service: {e}")
+
+            elif choice == '2':
+                image_path = input("Enter image file path: ")
+                try:
+                    with open(image_path, 'rb') as f:
+                        files = {'file': f}
+                        response = requests.post(
+                            f"{self.image_service.base_url}/upload/{exercise}",
+                            files=files
+                        )
+                        if response.status_code == 200:
+                            print("Image uploaded successfully!")
+                        else:
+                            print("Failed to upload image.")
+                except FileNotFoundError:
+                    print("File not found!")
+                except Exception as e:
+                    print(f"Error uploading image: {e}")
+
+            elif choice == '3':
+                if 'images' in self.exercises[exercise] and self.exercises[exercise]['images']:
+                    print("\nCurrent images:")
+                    for i, img in enumerate(self.exercises[exercise]['images'], 1):
+                        print(f"\nImage {i}:")
+                        print(f"Title: {img.get('title', 'No title')}")
+                        print(f"URL: {img.get('url', 'No URL')}")
+                else:
+                    print("No images associated with this exercise.")
+
+            elif choice == '4':
+                if 'images' in self.exercises[exercise] and self.exercises[exercise]['images']:
+                    print("\nSelect image to delete:")
+                    for i, img in enumerate(self.exercises[exercise]['images'], 1):
+                        print(f"\nImage {i}:")
+                        print(f"Title: {img.get('title', 'No title')}")
+                        print(f"URL: {img.get('url', 'No URL')}")
+
+                    try:
+                        selection = int(input("\nEnter image number to delete (0 to cancel): "))
+                        if 0 < selection <= len(self.exercises[exercise]['images']):
+                            del self.exercises[exercise]['images'][selection - 1]
+                            self.save_data()
+                            print("Image deleted successfully!")
+                        elif selection != 0:
                             print("Invalid selection!")
                     except ValueError:
-                        print("Invalid input!")
+                        print("Invalid input! Please enter a number.")
+                else:
+                    print("No images to delete.")
 
-                elif choice == '5':
-                    break
-
-            except ImageServiceException as e:
-                print(f"Error: {e.message}")
-                logging.error(f"Image service error: {e}")
-                if input("Would you like to retry? (y/n): ").lower() != 'y':
-                    break
-            except Exception as e:
-                print(f"An unexpected error occurred: {e}")
-                logging.exception("Unexpected error in manage_exercise_images")
+            elif choice == '5':
                 break
 
     def manage_exercise_video(self):

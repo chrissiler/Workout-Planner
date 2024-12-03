@@ -75,34 +75,38 @@ def rate_limit(func):
 def search_youtube_videos(exercise_name):
     try:
         search_query = f"{exercise_name} exercise demonstration"
+        headers = {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36'
+        }
+
         response = requests.get(
-            Config.VIDEO_SEARCH_URL,
+            'https://www.youtube.com/results',
             params={'search_query': search_query},
-            headers={'User-Agent': 'Mozilla/5.0'}
+            headers=headers
         )
 
         if response.status_code != 200:
             return None
 
-        soup = BeautifulSoup(response.text, 'html.parser')
 
+        video_ids = re.findall(r"watch\?v=(\S{11})", response.text)
         videos = []
-        for video in soup.find_all('div', {'class': 'yt-lockup-content'})[:5]:
-            title_element = video.find('a', {'class': 'yt-uix-tile-link'})
-            if title_element:
-                video_id = title_element['href'].split('=')[-1]
-                videos.append({
-                    'title': title_element.text,
-                    'video_id': video_id,
-                    'url': f"https://www.youtube.com/watch?v={video_id}",
-                    'embed_url': f"https://www.youtube.com/embed/{video_id}"
-                })
 
-        return videos
+
+        unique_ids = list(dict.fromkeys(video_ids))[:5]
+
+        for video_id in unique_ids:
+            videos.append({
+                'title': f"Exercise demonstration {video_id}",
+                'video_id': video_id,
+                'url': f"https://www.youtube.com/watch?v={video_id}",
+                'embed_url': f"https://www.youtube.com/embed/{video_id}"
+            })
+
+        return {'videos': videos} if videos else None
     except Exception as e:
         logger.error(f"Error searching videos: {str(e)}")
         return None
-
 
 @app.route('/exercise-video/<exercise>', methods=['GET'])
 @rate_limit

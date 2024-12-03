@@ -10,7 +10,6 @@ import logging
 app = Flask(__name__)
 
 
-# Configuration
 class Config:
     CATEGORIES_FILE = 'exercise_categories.json'
     CUSTOM_CATEGORIES_FILE = 'custom_categories.json'
@@ -95,7 +94,6 @@ def categorize_exercise(exercise_name):
     categories = data['categories']
     exercise_name = exercise_name.lower()
 
-    # Validate categories
     all_categories = {**category_manager.categories, **category_manager.custom_categories}
     invalid_categories = [cat for cat in categories if cat not in all_categories]
 
