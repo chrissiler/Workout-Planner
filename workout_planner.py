@@ -46,43 +46,93 @@ class WeightCalculatorService:
         except requests.RequestException:
             return None
 
-class ExerciseImageService:
-    def __init__(self, base_url: str = "http://localhost:5001"):
-        self.base_url = base_url
 
-    def get_suggested_images(self, exercise: str) -> Optional[List[str]]:
+class ImageServiceException(Exception):
+    """Custom exception for image service errors"""
+
+    def __init__(self, message, status_code=None, original_error=None):
+        super().__init__(message)
+        self.message = message
+        self.status_code = status_code
+        self.original_error = original_error
+
+    def __str__(self):
+        return f"{self.message} (Status: {self.status_code})"
+
+
+class ExerciseImageService:
+    def __init__(self, base_url: str = "http://localhost:5001", config_path: str = "image_service_config.json"):
+        self.base_url = base_url
+        self.config_path = config_path
+        self.timeout = 5  # Default timeout in seconds
+        self._load_config()
+
+    def _load_config(self):
+        """Load service configuration from file"""
         try:
-            response = requests.get(f"{self.base_url}/suggested-images/{exercise}")
-            if response.status_code == 200:
-                return response.json()['images']
-            return None
-        except requests.RequestException:
-            return None
+            if os.path.exists(self.config_path):
+                with open(self.config_path, 'r') as f:
+                    config = json.load(f)
+                    self.base_url = config.get('base_url', self.base_url)
+                    self.timeout = config.get('timeout', self.timeout)
+        except Exception as e:
+            logging.warning(f"Failed to load image service config: {e}")
+
+    def _make_request(self, method, endpoint, **kwargs):
+        """Make HTTP request with error handling"""
+        try:
+            response = requests.request(
+                method,
+                f"{self.base_url}/{endpoint}",
+                timeout=self.timeout,
+                **kwargs
+            )
+            response.raise_for_status()
+            return response.json()
+        except requests.Timeout:
+            raise ImageServiceException("Image service timeout", status_code=408)
+        except requests.ConnectionError:
+            raise ImageServiceException("Image service unavailable", status_code=503)
+        except requests.RequestException as e:
+            raise ImageServiceException(
+                f"Image service error: {str(e)}",
+                status_code=getattr(e.response, 'status_code', 500),
+                original_error=e
+            )
+
+    def get_suggested_images(self, exercise: str) -> List[str]:
+        """Get suggested images with error handling"""
+        try:
+            return self._make_request('GET', f"suggested-images/{exercise}")
+        except ImageServiceException as e:
+            logging.error(f"Failed to get suggested images: {e}")
+            return []
 
     def upload_image(self, exercise: str, image_file) -> Optional[str]:
+        """Upload image with error handling"""
         try:
             files = {'file': image_file}
-            response = requests.post(f"{self.base_url}/upload/{exercise}", files=files)
-            if response.status_code == 200:
-                return response.json()['filename']
-            return None
-        except requests.RequestException:
+            result = self._make_request('POST', f"upload/{exercise}", files=files)
+            return result.get('filename')
+        except ImageServiceException as e:
+            logging.error(f"Failed to upload image: {e}")
             return None
 
-    def get_exercise_images(self, exercise: str) -> Optional[List[str]]:
+    def get_exercise_images(self, exercise: str) -> List[str]:
+        """Get exercise images with error handling"""
         try:
-            response = requests.get(f"{self.base_url}/images/{exercise}")
-            if response.status_code == 200:
-                return response.json()['images']
-            return None
-        except requests.RequestException:
-            return None
+            return self._make_request('GET', f"images/{exercise}")
+        except ImageServiceException as e:
+            logging.error(f"Failed to get exercise images: {e}")
+            return []
 
     def delete_image(self, exercise: str, filename: str) -> bool:
+        """Delete image with error handling"""
         try:
-            response = requests.delete(f"{self.base_url}/delete/{exercise}/{filename}")
-            return response.status_code == 200
-        except requests.RequestException:
+            self._make_request('DELETE', f"delete/{exercise}/{filename}")
+            return True
+        except ImageServiceException as e:
+            logging.error(f"Failed to delete image: {e}")
             return False
 
 class WorkoutPlanner:
@@ -94,6 +144,15 @@ class WorkoutPlanner:
         self.weight_calculator = WeightCalculatorService()
         self.load_data()
         self.image_service = ExerciseImageService()
+        self.setup_logging()
+
+    def setup_logging(self):
+        """Setup logging configuration"""
+        logging.basicConfig(
+            filename='workout_planner.log',
+            level=logging.INFO,
+            format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+        )
 
     def load_data(self):
         for filename, attribute in [
@@ -388,6 +447,7 @@ class WorkoutPlanner:
         exit()
 
     def manage_exercise_images(self):
+        """Enhanced image management with error handling"""
         print("\n===--Manage Exercise Images--===")
         if not self.exercises:
             print("No exercises available. Please add exercises first.")
@@ -403,67 +463,78 @@ class WorkoutPlanner:
             return
 
         while True:
-            print("\nImage Management Options:")
-            print("1. View suggested images")
-            print("2. Upload custom image")
-            print("3. View current images")
-            print("4. Delete image")
-            print("5. Back to main menu")
+            try:
+                print("\nImage Management Options:")
+                print("1. View suggested images")
+                print("2. Upload custom image")
+                print("3. View current images")
+                print("4. Delete image")
+                print("5. Back to main menu")
 
-            choice = input("Enter choice (1-5): ")
+                choice = input("Enter choice (1-5): ")
 
-            if choice == '1':
-                suggested = self.image_service.get_suggested_images(exercise)
-                if suggested:
-                    print("\nSuggested images:")
-                    for i, url in enumerate(suggested, 1):
-                        print(f"{i}. {url}")
-                else:
-                    print("No suggested images available.")
+                if choice == '1':
+                    images = self.image_service.get_suggested_images(exercise)
+                    if images:
+                        print("\nSuggested images:")
+                        for i, url in enumerate(images, 1):
+                            print(f"{i}. {url}")
+                    else:
+                        print("No suggested images available.")
 
-            elif choice == '2':
-                image_path = input("Enter image file path: ")
-                try:
-                    with open(image_path, 'rb') as f:
-                        if filename := self.image_service.upload_image(exercise, f):
-                            print(f"Image uploaded successfully: {filename}")
-                        else:
-                            print("Failed to upload image.")
-                except FileNotFoundError:
-                    print("File not found!")
+                elif choice == '2':
+                    image_path = input("Enter image file path: ")
+                    try:
+                        with open(image_path, 'rb') as f:
+                            if filename := self.image_service.upload_image(exercise, f):
+                                print(f"Image uploaded successfully: {filename}")
+                            else:
+                                print("Failed to upload image.")
+                    except FileNotFoundError:
+                        print("File not found!")
 
-            elif choice == '3':
-                images = self.image_service.get_exercise_images(exercise)
-                if images:
-                    print("\nCurrent images:")
+                elif choice == '3':
+                    images = self.image_service.get_exercise_images(exercise)
+                    if images:
+                        print("\nCurrent images:")
+                        for i, img in enumerate(images, 1):
+                            print(f"{i}. {img}")
+                    else:
+                        print("No images found for this exercise.")
+
+                elif choice == '4':
+                    images = self.image_service.get_exercise_images(exercise)
+                    if not images:
+                        print("No images available to delete.")
+                        continue
+
+                    print("\nAvailable images:")
                     for i, img in enumerate(images, 1):
                         print(f"{i}. {img}")
-                else:
-                    print("No images found for this exercise.")
 
-            elif choice == '4':
-                images = self.image_service.get_exercise_images(exercise)
-                if not images:
-                    print("No images available to delete.")
-                    continue
-
-                print("\nAvailable images:")
-                for i, img in enumerate(images, 1):
-                    print(f"{i}. {img}")
-
-                try:
-                    idx = int(input("Enter image number to delete: ")) - 1
-                    if 0 <= idx < len(images):
-                        if self.image_service.delete_image(exercise, images[idx]):
-                            print("Image deleted successfully!")
+                    try:
+                        idx = int(input("Enter image number to delete: ")) - 1
+                        if 0 <= idx < len(images):
+                            if self.image_service.delete_image(exercise, images[idx]):
+                                print("Image deleted successfully!")
+                            else:
+                                print("Failed to delete image.")
                         else:
-                            print("Failed to delete image.")
-                    else:
-                        print("Invalid selection!")
-                except ValueError:
-                    print("Invalid input!")
+                            print("Invalid selection!")
+                    except ValueError:
+                        print("Invalid input!")
 
-            elif choice == '5':
+                elif choice == '5':
+                    break
+
+            except ImageServiceException as e:
+                print(f"Error: {e.message}")
+                logging.error(f"Image service error: {e}")
+                if input("Would you like to retry? (y/n): ").lower() != 'y':
+                    break
+            except Exception as e:
+                print(f"An unexpected error occurred: {e}")
+                logging.exception("Unexpected error in manage_exercise_images")
                 break
 
 def main():
