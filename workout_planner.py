@@ -1,0 +1,392 @@
+
+# Chris Siler
+
+
+import json
+import datetime
+import os
+import matplotlib.pyplot as plt
+import requests
+from typing import Dict, List, Optional
+
+class WeightCalculatorService:
+    def __init__(self, base_url: str = "http://localhost:5000"):
+        self.base_url = base_url
+
+    def calculate_total_weight(self, workouts: List[Dict]) -> Optional[float]:
+        try:
+            response = requests.post(f"{self.base_url}/total-weight", json=workouts)
+            if response.status_code == 200:
+                return response.json()['total_weight']
+            return None
+        except requests.RequestException:
+            return None
+
+    def convert_weight(self, weight: float, to_unit: str) -> Optional[float]:
+        try:
+            response = requests.get(
+                f"{self.base_url}/convert-weight",
+                params={'weight': weight, 'to_unit': to_unit}
+            )
+            if response.status_code == 200:
+                return response.json()['converted_weight']
+            return None
+        except requests.RequestException:
+            return None
+
+    def calculate_strength_progress(self, current_weight: float, initial_weight: float) -> Optional[float]:
+        try:
+            response = requests.get(
+                f"{self.base_url}/strength-progress",
+                params={'current_weight': current_weight, 'initial_weight': initial_weight}
+            )
+            if response.status_code == 200:
+                return response.json()['weight_difference']
+            return None
+        except requests.RequestException:
+            return None
+
+
+
+class WorkoutPlanner:
+    def __init__(self):
+        self.exercises = {}
+        self.templates = {}
+        self.progress_tracker = {}
+        self.action_history = []
+        self.weight_calculator = WeightCalculatorService()
+        self.load_data()
+
+    def load_data(self):
+        for filename, attribute in [
+            ('exercises.json', 'exercises'),
+            ('templates.json', 'templates'),
+            ('progress.json', 'progress_tracker')
+        ]:
+            if os.path.exists(filename):
+                with open(filename, 'r') as f:
+                    setattr(self, attribute, json.load(f))
+
+    def save_data(self):
+        self._create_backup()
+        for filename, attribute in [
+            ('exercises.json', 'exercises'),
+            ('templates.json', 'templates'),
+            ('progress.json', 'progress_tracker')
+        ]:
+            with open(filename, 'w') as f:
+                json.dump(getattr(self, attribute), f)
+
+    def _create_backup(self):
+        backup_dir = 'backups'
+        if not os.path.exists(backup_dir):
+            os.makedirs(backup_dir)
+        timestamp = datetime.datetime.now().strftime('%Y%m%d_%H%M%S')
+        for filename in ['exercises.json', 'templates.json', 'progress.json']:
+            if os.path.exists(filename):
+                backup_file = f"{backup_dir}/{timestamp}_{filename}"
+                with open(filename, 'r') as src, open(backup_file, 'w') as dst:
+                    dst.write(src.read())
+
+    def edit_exercise(self):
+        print("\n===--Edit Exercise--===")
+        print("Available exercises:")
+        for ex in sorted(self.exercises.keys()):
+            print(f"- {ex}")
+
+        name = input("\nEnter exercise name to edit: ")
+        if name not in self.exercises:
+            print("Exercise not found!")
+            return
+
+        print("\nEdit options:")
+        print("1. Category")
+        print("2. Default reps")
+        print("3. Default weight")
+        print("4. Back to main menu")
+
+        choice = input("Enter choice (1-4): ")
+        if choice == '1':
+            new_category = input("Enter new category: ")
+            self.exercises[name]['category'] = new_category
+        elif choice == '2':
+            new_reps = int(input("Enter new default reps: "))
+            self.exercises[name]['default_reps'] = new_reps
+        elif choice == '3':
+            new_weight = float(input("Enter new default weight: "))
+            self.exercises[name]['default_weight'] = new_weight
+
+        self.save_data()
+        print("Exercise updated successfully!")
+
+    def delete_exercise(self):
+        print("\n===--Delete Exercise--===")
+        print("WARNING: Deleting an exercise will permanently remove all associated progress data!")
+
+        name = input("Enter exercise name to delete: ")
+        if name not in self.exercises:
+            print("Exercise not found!")
+            return
+
+        confirm = input(f"Are you sure you want to delete '{name}'? (yes/no): ")
+        if confirm.lower() == 'yes':
+            del self.exercises[name]
+            if name in self.progress_tracker:
+                del self.progress_tracker[name]
+            self.save_data()
+            print(f"Exercise '{name}' deleted successfully!")
+
+    def view_templates(self):
+        print("\n===--Workout Templates--===")
+        if not self.templates:
+            print("No templates available.")
+            return
+
+        print("Available templates:")
+        for template in sorted(self.templates.keys()):
+            print(f"\n{template}:")
+            for exercise in self.templates[template]:
+                print(f"  - {exercise['exercise']}: {exercise['sets']} sets of {exercise['reps']} reps")
+
+    def restore_backup(self):
+        backup_dir = 'backups'
+        if not os.path.exists(backup_dir):
+            print("No backups available!")
+            return
+
+        backups = sorted(os.listdir(backup_dir))
+        if not backups:
+            print("No backups available!")
+            return
+
+        print("\n===--Available Backups--===")
+        for i, backup in enumerate(backups[-5:], 1):
+            print(f"{i}. {backup}")
+
+        choice = input("\nEnter backup number to restore (or 'cancel'): ")
+        if choice.lower() == 'cancel':
+            return
+
+        try:
+            backup_name = backups[-5:][int(choice) - 1]
+            for filename in ['exercises.json', 'templates.json', 'progress.json']:
+                backup_file = f"{backup_dir}/{backup_name}"
+                if os.path.exists(backup_file):
+                    with open(backup_file, 'r') as src, open(filename, 'w') as dst:
+                        dst.write(src.read())
+            print("Backup restored successfully!")
+            self.load_data()
+        except (IndexError, ValueError):
+            print("Invalid backup selection!")
+
+    def show_help(self):
+        print("\n===--Workout Planner Help--===")
+        print("\nFeature Benefits:")
+        print("1. Add Exercise: Create custom exercises with your preferred settings")
+        print("2. Edit Exercise: Modify existing exercises as your needs change")
+        print("3. Create Template: Group exercises for efficient workout planning")
+        print("4. Record Workout: Track your progress to stay motivated")
+        print("5. View Progress: Visualize your improvements over time")
+        print("6. Restore Backup: Recover previous versions if needed")
+
+        input("\nPress Enter to continue...")
+
+    def add_exercise(self):
+        print("\n===--Add New Exercise--===")
+        print("(Enter 'back' at any time to return to main menu)")
+
+        name = input("Enter exercise name: ")
+        if name.lower() == 'back': return
+
+        print("\nAvailable categories:")
+        print("1. Strength  2. Cardio  3. Flexibility  4. Custom")
+        category = input("Choose category (1-4 or enter custom name): ")
+        if category.lower() == 'back': return
+
+        try:
+            default_reps = int(input("Enter default reps (or 0 if not applicable): "))
+            default_weight = float(input("Enter default weight in lbs (or 0 if not applicable): "))
+        except ValueError:
+            print("Invalid input. Using default values.")
+            default_reps = 0
+            default_weight = 0
+
+        print(f"\nConfirm exercise details:")
+        print(f"Name: {name}")
+        print(f"Category: {category}")
+        print(f"Default reps: {default_reps}")
+        print(f"Default weight: {default_weight}")
+
+        if input("\nSave this exercise? (yes/no): ").lower() != 'yes':
+            print("Exercise not saved.")
+            return
+
+        self.exercises[name] = {
+            'category': category,
+            'default_reps': default_reps,
+            'default_weight': default_weight
+        }
+        self.save_data()
+        print(f"\nExercise '{name}' added successfully!")
+
+    def create_template(self):
+        print("\n===--Create Workout Template--===")
+        name = input("Enter template name: ")
+        exercises = []
+
+        while True:
+            print("\nAvailable exercises:")
+            for ex in self.exercises:
+                print(f"- {ex}")
+
+            ex_name = input("\nEnter exercise name (or 'done' to finish): ")
+            if ex_name.lower() == 'done':
+                break
+
+            if ex_name in self.exercises:
+                sets = int(input("Enter number of sets: "))
+                reps = int(input("Enter number of reps: "))
+                exercises.append({
+                    "exercise": ex_name,
+                    "sets": sets,
+                    "reps": reps
+                })
+            else:
+                print("Exercise not found!")
+
+        self.templates[name] = exercises
+        self.save_data()
+        print(f"\nTemplate '{name}' created successfully!")
+
+    def record_workout(self):
+        print("\n===--Record Workout--===")
+        if not self.exercises:
+            print("No exercises available. Please add exercises first.")
+            return
+
+        print("Available exercises:")
+        for ex in sorted(self.exercises.keys()):
+            print(f"- {ex}")
+
+        exercise_name = input("\nEnter exercise name: ")
+        if exercise_name not in self.exercises:
+            print("Exercise not found!")
+            return
+
+        try:
+            weight = float(input("Enter weight used (lbs): "))
+            reps = int(input("Enter reps completed: "))
+
+
+            total_weight = self.weight_calculator.calculate_total_weight([
+                {'weight': weight, 'reps': reps}
+            ])
+
+
+            weight_in_kg = self.weight_calculator.convert_weight(weight, 'kg')
+
+
+            if exercise_name in self.progress_tracker and self.progress_tracker[exercise_name]:
+                initial_weight = self.progress_tracker[exercise_name][0]['weight']
+                progress = self.weight_calculator.calculate_strength_progress(weight, initial_weight)
+                progress_message = f"\nStrength progress: {progress} lbs" if progress is not None else ""
+            else:
+                progress_message = ""
+
+            date = datetime.datetime.now().strftime('%Y-%m-%d')
+
+            if exercise_name not in self.progress_tracker:
+                self.progress_tracker[exercise_name] = []
+
+            self.progress_tracker[exercise_name].append({
+                'date': date,
+                'weight': weight,
+                'weight_kg': weight_in_kg,
+                'reps': reps,
+                'total_weight_lifted': total_weight
+            })
+
+            self.save_data()
+            print("\nWorkout recorded successfully!")
+            if total_weight:
+                print(f"Total weight lifted: {total_weight} lbs")
+            if weight_in_kg:
+                print(f"Weight in kg: {weight_in_kg} kg")
+            if progress_message:
+                print(progress_message)
+        except ValueError:
+            print("Invalid input. Please enter numbers only.")
+    def view_progress(self):
+        print("\n===--View Progress--===")
+        if not self.progress_tracker:
+            print("No progress data available!")
+            return
+
+        print("Available exercises with progress data:")
+        for ex in sorted(self.progress_tracker.keys()):
+            print(f"- {ex}")
+
+        exercise_name = input("\nEnter exercise name to view progress: ")
+        if exercise_name in self.progress_tracker:
+            data = self.progress_tracker[exercise_name]
+            dates = [entry['date'] for entry in data]
+            weights = [entry['weight'] for entry in data]
+
+            plt.figure(figsize=(10, 6))
+            plt.plot(dates, weights, marker='o')
+            plt.title(f'Progress for {exercise_name}')
+            plt.xlabel('Date')
+            plt.ylabel('Weight (lbs)')
+            plt.xticks(rotation=45)
+            plt.tight_layout()
+            plt.show()
+        else:
+            print("No progress data found for this exercise!")
+
+    def exit_program(self):
+        print("\nSaving data...")
+        self.save_data()
+        print("Goodbye!")
+        exit()
+
+
+def main():
+    planner = WorkoutPlanner()
+
+    while True:
+        print("\nThis is the main menu. You can add, edit, and delete exercises, create new templates for your workouts, log and record a current workout, and view your progress. Type 9 for more information.")
+        print("\n===--Workout Planner Menu--===")
+        print("1. Add New Exercise")
+        print("2. Edit Exercise")
+        print("3. Delete Exercise")
+        print("4. Create Workout Template")
+        print("5. View Templates")
+        print("6. Record Workout")
+        print("7. View Progress")
+        print("8. Restore Backup")
+        print("9. Help")
+        print("10. Exit")
+
+        choice = input("\nEnter your choice (1-10): ")
+
+        actions = {
+            '1': planner.add_exercise,
+            '2': planner.edit_exercise,
+            '3': planner.delete_exercise,
+            '4': planner.create_template,
+            '5': planner.view_templates,
+            '6': planner.record_workout,
+            '7': planner.view_progress,
+            '8': planner.restore_backup,
+            '9': planner.show_help,
+            '10': planner.exit_program
+        }
+
+        if choice in actions:
+            actions[choice]()
+        else:
+            print("\nInvalid choice - Please try again.")
+
+
+if __name__ == "__main__":
+    main()
