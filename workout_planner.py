@@ -46,7 +46,44 @@ class WeightCalculatorService:
         except requests.RequestException:
             return None
 
+class ExerciseImageService:
+    def __init__(self, base_url: str = "http://localhost:5001"):
+        self.base_url = base_url
 
+    def get_suggested_images(self, exercise: str) -> Optional[List[str]]:
+        try:
+            response = requests.get(f"{self.base_url}/suggested-images/{exercise}")
+            if response.status_code == 200:
+                return response.json()['images']
+            return None
+        except requests.RequestException:
+            return None
+
+    def upload_image(self, exercise: str, image_file) -> Optional[str]:
+        try:
+            files = {'file': image_file}
+            response = requests.post(f"{self.base_url}/upload/{exercise}", files=files)
+            if response.status_code == 200:
+                return response.json()['filename']
+            return None
+        except requests.RequestException:
+            return None
+
+    def get_exercise_images(self, exercise: str) -> Optional[List[str]]:
+        try:
+            response = requests.get(f"{self.base_url}/images/{exercise}")
+            if response.status_code == 200:
+                return response.json()['images']
+            return None
+        except requests.RequestException:
+            return None
+
+    def delete_image(self, exercise: str, filename: str) -> bool:
+        try:
+            response = requests.delete(f"{self.base_url}/delete/{exercise}/{filename}")
+            return response.status_code == 200
+        except requests.RequestException:
+            return False
 
 class WorkoutPlanner:
     def __init__(self):
@@ -56,6 +93,7 @@ class WorkoutPlanner:
         self.action_history = []
         self.weight_calculator = WeightCalculatorService()
         self.load_data()
+        self.image_service = ExerciseImageService()
 
     def load_data(self):
         for filename, attribute in [
@@ -349,6 +387,84 @@ class WorkoutPlanner:
         print("Goodbye!")
         exit()
 
+    def manage_exercise_images(self):
+        print("\n===--Manage Exercise Images--===")
+        if not self.exercises:
+            print("No exercises available. Please add exercises first.")
+            return
+
+        print("Available exercises:")
+        for ex in sorted(self.exercises.keys()):
+            print(f"- {ex}")
+
+        exercise = input("\nEnter exercise name: ")
+        if exercise not in self.exercises:
+            print("Exercise not found!")
+            return
+
+        while True:
+            print("\nImage Management Options:")
+            print("1. View suggested images")
+            print("2. Upload custom image")
+            print("3. View current images")
+            print("4. Delete image")
+            print("5. Back to main menu")
+
+            choice = input("Enter choice (1-5): ")
+
+            if choice == '1':
+                suggested = self.image_service.get_suggested_images(exercise)
+                if suggested:
+                    print("\nSuggested images:")
+                    for i, url in enumerate(suggested, 1):
+                        print(f"{i}. {url}")
+                else:
+                    print("No suggested images available.")
+
+            elif choice == '2':
+                image_path = input("Enter image file path: ")
+                try:
+                    with open(image_path, 'rb') as f:
+                        if filename := self.image_service.upload_image(exercise, f):
+                            print(f"Image uploaded successfully: {filename}")
+                        else:
+                            print("Failed to upload image.")
+                except FileNotFoundError:
+                    print("File not found!")
+
+            elif choice == '3':
+                images = self.image_service.get_exercise_images(exercise)
+                if images:
+                    print("\nCurrent images:")
+                    for i, img in enumerate(images, 1):
+                        print(f"{i}. {img}")
+                else:
+                    print("No images found for this exercise.")
+
+            elif choice == '4':
+                images = self.image_service.get_exercise_images(exercise)
+                if not images:
+                    print("No images available to delete.")
+                    continue
+
+                print("\nAvailable images:")
+                for i, img in enumerate(images, 1):
+                    print(f"{i}. {img}")
+
+                try:
+                    idx = int(input("Enter image number to delete: ")) - 1
+                    if 0 <= idx < len(images):
+                        if self.image_service.delete_image(exercise, images[idx]):
+                            print("Image deleted successfully!")
+                        else:
+                            print("Failed to delete image.")
+                    else:
+                        print("Invalid selection!")
+                except ValueError:
+                    print("Invalid input!")
+
+            elif choice == '5':
+                break
 
 def main():
     planner = WorkoutPlanner()
@@ -366,8 +482,9 @@ def main():
         print("8. Restore Backup")
         print("9. Help")
         print("10. Exit")
+        print("11. Manage Exercise Images")
 
-        choice = input("\nEnter your choice (1-10): ")
+        choice = input("\nEnter your choice (1-11): ")
 
         actions = {
             '1': planner.add_exercise,
@@ -379,7 +496,8 @@ def main():
             '7': planner.view_progress,
             '8': planner.restore_backup,
             '9': planner.show_help,
-            '10': planner.exit_program
+            '10': planner.exit_program,
+            '11': planner.manage_exercise_images
         }
 
         if choice in actions:
